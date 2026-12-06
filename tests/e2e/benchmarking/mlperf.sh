@@ -216,6 +216,11 @@ echo "Using vLLM hash: $(git rev-parse HEAD)"
 cp -r "$root_dir"/tpu_inference/scripts/vllm/benchmarking/*.py "$root_dir"/vllm/benchmarks/
 echo "Using TPU Inference hash: $(git -C "$root_dir"/tpu_inference rev-parse HEAD)"
 
+# The vLLM benchmarks/kernels/ package shadows the installed 'kernels' package
+# that HuggingFace transformers needs.  Remove its __init__.py so it stops
+# acting as a top-level importable package.
+rm -f "$root_dir"/vllm/benchmarks/kernels/__init__.py
+
 checkThroughputAndRouge() {
     # This function checks whether the ROUGE1 score and total token throughput
     # from a benchmark log file meet specified target values. It validates the
