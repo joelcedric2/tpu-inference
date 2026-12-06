@@ -21,7 +21,15 @@ from tpu_inference.distributed import jax_parallel_state
 class TestJaxParallelState(unittest.TestCase):
 
     def setUp(self):
+        self._had_pp = hasattr(jax_parallel_state, '_PP')
+        self._orig_pp = getattr(jax_parallel_state, '_PP', None)
         jax_parallel_state._PP = jax_parallel_state.GroupCoordinator(0, 2)
+
+    def tearDown(self):
+        if self._had_pp:
+            jax_parallel_state._PP = self._orig_pp
+        elif hasattr(jax_parallel_state, '_PP'):
+            del jax_parallel_state._PP
 
     @patch("tpu_inference.distributed.jax_parallel_state.transfer")
     def test_init_pp_distributed_environment_ipv4(self, mock_transfer):
