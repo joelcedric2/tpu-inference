@@ -1509,6 +1509,8 @@ class DPScheduler(SchedulerInterface):
             combined_output.engine_index = engine_outputs[0].engine_index
             combined_output.outputs = outputs
             combined_output.finished_requests = finished_requests
+            combined_output.packed_logprobs = self._merge_packed_logprobs(
+                engine_outputs)
             # Attach combined stats to only the first client output
             # (matching the base scheduler behavior)
             if not stats_attached and combined_stats is not None:
@@ -1554,6 +1556,45 @@ class DPScheduler(SchedulerInterface):
             logprobs=_gather(global_logprobs.logprobs),
             sampled_token_ranks=_gather(global_logprobs.sampled_token_ranks),
             cu_num_generated_tokens=new_cu,
+        )
+
+    @staticmethod
+    def _merge_packed_logprobs(
+        engine_outputs: List[EngineCoreOutputs],
+    ) -> Optional[LogprobsLists]:
+        """Merge packed_logprobs from per-rank EngineCoreOutputs."""
+        arrays: List[LogprobsLists] = []
+        merged_cu: List[int] = []
+        global_offset = 0
+
+        for eco in engine_outputs:
+            packed = eco.packed_logprobs
+            num_rank_outputs = len(eco.outputs)
+            if packed is not None:
+                cu = packed.cu_num_generated_tokens
+                if cu is not None:
+                    for start in cu:
+                        merged_cu.append(start + global_offset)
+                else:
+                    for i in range(num_rank_outputs):
+                        merged_cu.append(i + global_offset)
+                arrays.append(packed)
+                global_offset += len(packed.logprobs)
+            else:
+                for _ in range(num_rank_outputs):
+                    merged_cu.append(global_offset)
+
+        if not arrays:
+            return None
+
+        return LogprobsLists(
+            logprob_token_ids=np.concatenate(
+                [a.logprob_token_ids for a in arrays], axis=0),
+            logprobs=np.concatenate(
+                [a.logprobs for a in arrays], axis=0),
+            sampled_token_ranks=np.concatenate(
+                [a.sampled_token_ranks for a in arrays], axis=0),
+            cu_num_generated_tokens=merged_cu,
         )
 
     def _split_model_output_by_rank(
